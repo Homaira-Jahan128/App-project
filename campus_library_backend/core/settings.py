@@ -130,10 +130,10 @@ CORS_ALLOW_ALL_ORIGINS = True  # Development only
 # CORS_ALLOWED_ORIGINS = ['http://192.168.0.127:8081']
 
 
-if config('USE_SQLITE', default=False, cast=bool):
-    DATABASES = {
-        'default': {
-            'ENGINE': 'django.db.backends.sqlite3',
-            'NAME':   BASE_DIR / 'db.sqlite3',
-        }
-    }
+# if config('USE_SQLITE', default=False, cast=bool):
+#     DATABASES = {
+#         'default': {
+#             'ENGINE': 'django.db.backends.sqlite3',
+#             'NAME':   BASE_DIR / 'db.sqlite3',
+#         }
+#     }
