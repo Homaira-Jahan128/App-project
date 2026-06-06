@@ -89,7 +89,6 @@ def approve_request_view(request, pk):
             status=status.HTTP_400_BAD_REQUEST
         )
 
-    # Student কে notification পাঠাও
     notif_service.send_notification(
         user=loan.user,
         notif_type='request_approved',
@@ -99,7 +98,7 @@ def approve_request_view(request, pk):
             f'"{loan.item.library.name}" has been approved. '
             f'Due date: {loan.due_date}. Please collect from the library.'
         ),
-        ref_id=loan.request_id,
+        ref_id=loan.request.id,
         ref_type='loan_request',
     )
 
@@ -184,33 +183,13 @@ def return_loan_view(request, pk):
             status=status.HTTP_404_NOT_FOUND
         )
 
-    # Fine আছে কিনা দেখে notification পাঠাও
-    if loan.fine_amount > 0:
-        notif_service.send_notification(
-            user=loan.user,
-            notif_type='overdue_alert',
-            title='Fine Applied ⚠️',
-            message=(
-                f'"{loan.item.title}" returned {loan.days_overdue} day(s) late. '
-                f'Fine: ৳{loan.fine_amount}. Please pay at the library.'
-            ),
-            ref_id=loan.id,
-            ref_type='loan',
-        )
-    else:
-        notif_service.send_notification(
-            user=loan.user,
-            notif_type='request_approved',
-            title='Book Returned ✓',
-            message=f'"{loan.item.title}" returned successfully. No fine applied.',
-            ref_id=loan.id,
-            ref_type='loan',
-        )
+    notif_service.send_notification(
+        user=loan.user,
+        notif_type='request_approved',
+        title='Book Returned ✓',
+        message=f'"{loan.item.title}" has been returned successfully. Thank you!',
+        ref_id=loan.id,
+        ref_type='loan',
+    )
 
-    return Response({
-        'success': True,
-        'data': {
-            'daysOverdue': loan.days_overdue,
-            'fineAmount':  str(loan.fine_amount),
-        }
-    })
+    return Response({'success': True, 'data': None})

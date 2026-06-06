@@ -13,43 +13,7 @@ from .serializers import (
 
 @api_view(['GET', 'POST'])
 @permission_classes([IsAuthenticated])
-def items_view(request):
-    """GET /api/items/ — POST /api/items/"""
 
-    if request.method == 'GET':
-        item_type = request.query_params.get('type')
-        search    = request.query_params.get('search', '').strip()
-        queryset  = library_service.get_items(item_type, search or None)
-        serializer = ItemWithLibrariesSerializer(queryset, many=True)
-        return Response({'success': True, 'data': serializer.data})
-
-    if request.user.role != 'librarian':
-        return Response(
-            {'success': False, 'message': 'Only librarians can add books.'},
-            status=status.HTTP_403_FORBIDDEN
-        )
-
-    serializer = CreateItemSerializer(data=request.data)
-    if not serializer.is_valid():
-        return Response(
-            {'success': False, 'message': 'Invalid data.', 'errors': serializer.errors},
-            status=status.HTTP_400_BAD_REQUEST
-        )
-
-    item, error = library_service.create_item(
-        validated_data=serializer.validated_data,
-        librarian=request.user,
-    )
-    if error:
-        return Response(
-            {'success': False, 'message': error},
-            status=status.HTTP_400_BAD_REQUEST
-        )
-
-    return Response(
-        {'success': True, 'data': ItemSerializer(item).data},
-        status=status.HTTP_201_CREATED
-    )
 
 
 @api_view(['GET'])
