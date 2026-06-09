@@ -22,6 +22,7 @@ def get_tokens_for_user(user):
 
 
 # ── Login ─────────────────────────────────────────────────
+# ── Login এ approval check ─────────────────────────────────
 @api_view(['POST'])
 @permission_classes([])
 def login_view(request):
@@ -51,8 +52,18 @@ def login_view(request):
             status=status.HTTP_401_UNAUTHORIZED
         )
 
-    tokens = get_tokens_for_user(user)
+    # Librarian approved হয়নি? Login করতে পারবে না
+    if user.role == 'librarian' and not user.is_approved:
+        return Response(
+            {
+                'success': False,
+                'message': 'Your librarian account is pending admin approval. '
+                           'Please wait for approval.',
+            },
+            status=status.HTTP_403_FORBIDDEN
+        )
 
+    tokens = get_tokens_for_user(user)
     return Response({
         'success': True,
         'data': {
@@ -61,6 +72,194 @@ def login_view(request):
         }
     })
 
+
+# ── Admin: Librarian requests list ────────────────────────
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def admin_librarian_requests_view(request):
+    """GET /api/auth/admin/librarian-requests/"""
+
+    if not is_admin(request.user):
+        return Response(
+            {'success': False, 'message': 'Admin only.'},
+            status=status.HTTP_403_FORBIDDEN
+        )
+
+    from .models import LibrarianRequest
+    from .serializers import LibrarianRequestSerializer
+
+    status_filter = request.query_params.get('status', 'pending')
+    requests = LibrarianRequest.objects.filter(
+        status=status_filter
+    ).select_related('user')
+
+    serializer = LibrarianRequestSerializer(requests, many=True)
+    return Response({'success': True, 'data': serializer.data})
+
+
+# ── Admin: Librarian request approve ──────────────────────
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def admin_approve_librarian_view(request, pk):
+    if not is_admin(request.user):
+        return Response({'success': False, 'message': 'Admin only.'}, status=403)
+
+    from .models import LibrarianRequest
+    from django.utils import timezone
+    from library.models import Library
+
+    try:
+        lib_req = LibrarianRequest.objects.select_related(
+            'user', 'requested_library'
+        ).get(pk=pk)
+    except LibrarianRequest.DoesNotExist:
+        return Response({'success': False, 'message': 'Not found.'}, status=404)
+
+    # Admin override library দিতে পারবে
+    override_library_id = request.data.get('libraryId')
+
+    # User approve করো
+    lib_req.user.is_approved = True
+    lib_req.user.save()
+
+    lib_req.status      = 'approved'
+    lib_req.reviewed_by = request.user
+    lib_req.reviewed_at = timezone.now()
+    lib_req.save()
+
+    # কোন library তে add করবো?
+    target_library = None
+
+    if override_library_id:
+        # Admin manually override করলে
+        try:
+            target_library = Library.objects.get(pk=override_library_id)
+        except Library.DoesNotExist:
+            pass
+
+    if not target_library and lib_req.requested_library:
+        # Librarian যেটা signup এ select করেছিল
+        target_library = lib_req.requested_library
+
+    if not target_library:
+        # Department দিয়ে auto-match
+        dept = lib_req.user.department
+        target_library = Library.objects.filter(
+            department__icontains=dept,
+            type='seminar'
+        ).first()
+
+    # Library তে librarian add করো (ManyToMany)
+    if target_library:
+        target_library.librarians.add(lib_req.user)
+        target_library.save()
+
+    # Notification
+    try:
+        from notifications.services import send_notification
+        lib_name = target_library.name if target_library else 'your library'
+        send_notification(
+            user=lib_req.user,
+            notif_type='request_approved',
+            title='Account Approved! 🎉',
+            message=f'Your librarian account has been approved. You are assigned to {lib_name}.',
+        )
+    except Exception:
+        pass
+
+    return Response({'success': True, 'data': None})
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def admin_reject_librarian_view(request, pk):
+    """POST /api/auth/admin/librarian-requests/{id}/reject/"""
+
+    if not is_admin(request.user):
+        return Response(
+            {'success': False, 'message': 'Admin only.'},
+            status=status.HTTP_403_FORBIDDEN
+        )
+
+    from .models import LibrarianRequest
+    from django.utils import timezone
+
+    try:
+        lib_req = LibrarianRequest.objects.select_related(
+            'user'
+        ).get(pk=pk)
+    except LibrarianRequest.DoesNotExist:
+        return Response(
+            {'success': False, 'message': 'Request not found.'},
+            status=status.HTTP_404_NOT_FOUND
+        )
+
+    # Reason optional — দিলেও না দিলেও চলবে
+    reason = request.data.get('reason', '')
+
+    lib_req.status        = 'rejected'
+    lib_req.reject_reason = reason
+    lib_req.reviewed_by   = request.user
+    lib_req.reviewed_at   = timezone.now()
+    lib_req.save()
+
+    try:
+        from notifications.services import send_notification
+        send_notification(
+            user=lib_req.user,
+            notif_type='request_rejected',
+            title='Account Request Rejected',
+            message='Your librarian account request was rejected by admin.',
+        )
+    except Exception:
+        pass
+
+    return Response({'success': True, 'data': None})
+
+
+# ── Admin: Librarian request reject ───────────────────────
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def admin_reject_librarian_view(request, pk):
+    """POST /api/auth/admin/librarian-requests/{id}/reject/"""
+
+    if not is_admin(request.user):
+        return Response(
+            {'success': False, 'message': 'Admin only.'},
+            status=status.HTTP_403_FORBIDDEN
+        )
+
+    from .models import LibrarianRequest
+    from django.utils import timezone
+
+    try:
+        lib_req = LibrarianRequest.objects.select_related(
+            'user'
+        ).get(pk=pk, status='pending')
+    except LibrarianRequest.DoesNotExist:
+        return Response(
+            {'success': False, 'message': 'Request not found.'},
+            status=status.HTTP_404_NOT_FOUND
+        )
+
+    reason = request.data.get('reason', 'Not specified.')
+
+    lib_req.status        = 'rejected'
+    lib_req.reject_reason = reason
+    lib_req.reviewed_by   = request.user
+    lib_req.reviewed_at   = timezone.now()
+    lib_req.save()
+
+    # Notification পাঠাও
+    from notifications.services import send_notification
+    send_notification(
+        user=lib_req.user,
+        notif_type='request_rejected',
+        title='Account Request Rejected',
+        message=f'Your librarian account request was rejected. Reason: {reason}',
+    )
+
+    return Response({'success': True, 'data': None})
 
 # ── Register ──────────────────────────────────────────────
 @api_view(['POST'])
@@ -245,12 +444,11 @@ def admin_stats_view(request):
             {'success': False, 'message': 'Admin only.'},
             status=status.HTTP_403_FORBIDDEN
         )
+    
 
     from library.models  import Item, Library
     from loans.models    import Loan, LoanRequest
-    from datetime        import date
 
-    # Overall stats
     total_users      = User.objects.filter(is_active=True).count()
     total_students   = User.objects.filter(role='reader',    is_active=True).count()
     total_librarians = User.objects.filter(role='librarian', is_active=True).count()
@@ -259,31 +457,42 @@ def admin_stats_view(request):
     active_loans     = Loan.objects.filter(status='Active').count()
     overdue_loans    = Loan.objects.filter(status='Overdue').count()
     pending_requests = LoanRequest.objects.filter(status='pending').count()
-    total_fines      = Loan.objects.filter(
-        status='Overdue'
-    ).values_list('fine_amount', flat=True)
-    total_fine_amount = sum(float(f) for f in total_fines)
+    # এই পুরো অংশটা replace করো admin_stats_view এ:
+    try:
+        from loans.models import Loan
+        fine_list = Loan.objects.filter(status='Overdue')
+        total_fine_amount = sum(
+        float(loan.calculated_fine or 0)
+        for loan in fine_list
+        )
+    except Exception:
+        total_fine_amount = 0.0
 
-    # Per-library stats
-    libraries = Library.objects.prefetch_related('items').all()
+    # সব 60 libraries — with stats
+    libraries = Library.objects.all().order_by('type', 'department')
     lib_stats = []
     for lib in libraries:
-        lib_books   = lib.items.count()
+        lib_books   = Item.objects.filter(library=lib).count()
         lib_active  = Loan.objects.filter(
             item__library=lib, status='Active'
         ).count()
         lib_overdue = Loan.objects.filter(
             item__library=lib, status='Overdue'
         ).count()
+        lib_pending = LoanRequest.objects.filter(
+            item__library=lib, status='pending'
+        ).count()
         lib_stats.append({
             'id':            lib.id,
             'name':          lib.name,
             'department':    lib.department,
+            'location':      lib.location,
             'type':          lib.type,
             'librarianName': lib.librarian.name if lib.librarian else None,
             'totalBooks':    lib_books,
             'activeLoans':   lib_active,
             'overdueLoans':  lib_overdue,
+            'pendingLoans':  lib_pending,
         })
 
     return Response({

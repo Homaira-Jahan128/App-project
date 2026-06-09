@@ -1,5 +1,6 @@
 from django.db   import models
 from django.conf import settings
+from decimal import Decimal
 
 
 class LoanRequest(models.Model):
@@ -79,6 +80,13 @@ class Loan(models.Model):
         choices=STATUS_CHOICES,
         default='Active'
     )
+
+    fine_amount = models.DecimalField(
+    max_digits=8,
+    decimal_places=2,
+    default=Decimal('0.00')
+    )
+    fine_paid = models.BooleanField(default=False)
     created_at  = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -97,3 +105,6 @@ class Loan(models.Model):
         else:
             delta = date.today() - self.due_date
         return max(0, delta.days)
+    
+
+    

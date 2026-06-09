@@ -8,9 +8,9 @@ Notifications.setNotificationHandler({
   handleNotification: async () => ({
     shouldShowAlert: true,   // alert দেখাবে
     shouldPlaySound: true,   // sound বাজাবে
-    shouldSetBadge:  true,   // app icon এ badge
+    shouldSetBadge: true,   // app icon এ badge
     shouldShowBanner: true,   // ← যোগ করো
-    shouldShowList:   true,
+    shouldShowList: true,
   }),
 });
 
@@ -39,38 +39,34 @@ export async function registerForPushNotifications(): Promise<string | null> {
   // Android এ notification channel বানাও
   if (Platform.OS === 'android') {
     await Notifications.setNotificationChannelAsync('default', {
-      name:             'default',
-      importance:       Notifications.AndroidImportance.MAX,
+      name: 'default',
+      importance: Notifications.AndroidImportance.MAX,
       vibrationPattern: [0, 250, 250, 250],
-      lightColor:       '#2D5BFF',
+      lightColor: '#2D5BFF',
     });
   }
 
   // Expo push token নাও
   try {
-    const projectId = Constants.expoConfig?.extra?.eas?.projectId
-      ?? Constants.easConfig?.projectId;
-
-    const token = await Notifications.getExpoPushTokenAsync({
-      projectId,
-    });
-
-    return token.data;
+    // projectId ছাড়াই try করো
+    const tokenData = await Notifications.getExpoPushTokenAsync();
+    return tokenData.data;
   } catch (error) {
-    console.error('Failed to get push token:', error);
+    // Expo Go তে push token কাজ করে না — ignore করো
+    console.log('Push notifications not available in Expo Go.');
     return null;
   }
 }
 
 // Local notification দেখাও (test এর জন্য)
 export async function showLocalNotification(
-  title:   string,
+  title: string,
   message: string,
 ) {
   await Notifications.scheduleNotificationAsync({
     content: {
       title,
-      body:  message,
+      body: message,
       sound: true,
     },
     trigger: null, // এখনই দেখাও

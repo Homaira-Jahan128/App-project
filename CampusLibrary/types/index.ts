@@ -10,16 +10,18 @@ export interface User {
   department: string;
   rollNumber?: string;
   session?: string;
+  
 }
 
 export interface SignUpPayload {
-  name: string;
-  email: string;
-  password: string;
-  role: UserRole;
-  department: string;
+  name:        string;
+  email:       string;
+  password:    string;
+  role:        UserRole;
+  department:  string;
   rollNumber?: string;
-  session?: string;
+  session?:    string;
+  libraryId?:  number;
 }
 
 export interface AuthResponse {
@@ -33,47 +35,47 @@ export type ItemType = 'book' | 'paper';
 
 // Book interface এ নতুন fields যোগ করো
 export interface Book {
-  id:                string;
-  type:              ItemType;
-  title:             string;
-  author:            string;
-  tag:               string;
-  description:       string;
-  shelf:             string;
-  totalCopies:       number;
-  availableCopies:   number;
-  libraryName:       string;
-  libraryId:         string;
+  id: string;
+  type: ItemType;
+  title: string;
+  author: string;
+  tag: string;
+  description: string;
+  shelf: string;
+  totalCopies: number;
+  availableCopies: number;
+  libraryName: string;
+  libraryId: string;
   libraryDepartment: string;   // ← নতুন
-  libraryType:       string;   // ← নতুন
-  libraryLocation:   string;   // ← নতুন
-  addedAt:           string;
+  libraryType: string;   // ← নতুন
+  libraryLocation: string;   // ← নতুন
+  addedAt: string;
 
   // Same book অন্য libraries তে
-  otherLibraries?:   BookInLibrary[];  // ← নতুন
+  otherLibraries?: BookInLibrary[];  // ← নতুন
 }
 
 // একটা library তে একটা book এর info
 export interface BookInLibrary {
-  id:              string;
+  id: string;
   availableCopies: number;
-  totalCopies:     number;
-  shelf:           string;
+  totalCopies: number;
+  shelf: string;
   library: {
-    id:             number;
-    name:           string;
-    department:     string;
-    location:       string;
-    type:           string;
-    librarianName:  string | null;
+    id: number;
+    name: string;
+    department: string;
+    location: string;
+    type: string;
+    librarianName: string | null;
   };
 }
 
 // Loan request payload — libraryId যোগ হলো
 export interface CreateRequestPayload {
-  bookId:       string;
+  bookId: string;
   durationDays: number;
-  libraryId:    string;   // ← নতুন — কোন library থেকে নেবে
+  libraryId: string;   // ← নতুন — কোন library থেকে নেবে
 }
 
 export interface CreateBookPayload {
@@ -92,23 +94,23 @@ export interface CreateBookPayload {
 export type LoanStatus = 'Pending' | 'Active' | 'Overdue' | 'Returned';
 
 export interface Loan {
-  id:             string;
-  bookId:         string;
-  bookTitle:      string;
-  bookAuthor:     string;
-  bookType:       ItemType;
-  bookShelf:      string;
-  bookLibrary:    string;
-  userId:         string;
-  borrowDate:     string;
-  dueDate:        string;
-  returnDate?:    string;
-  status:         LoanStatus;
-  durationDays:   number;
+  id: string;
+  bookId: string;
+  bookTitle: string;
+  bookAuthor: string;
+  bookType: ItemType;
+  bookShelf: string;
+  bookLibrary: string;
+  userId: string;
+  borrowDate: string;
+  dueDate: string;
+  returnDate?: string;
+  status: LoanStatus;
+  durationDays: number;
   // Fine fields
-  fineAmount:     string;    // "25.00"
-  finePaid:       boolean;
-  daysOverdue:    number;
+  fineAmount: string;    // "25.00"
+  finePaid: boolean;
+  daysOverdue: number;
   calculatedFine: string;    // Real-time calculated
 }
 

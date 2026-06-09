@@ -2,57 +2,81 @@ import {
   View, Text, FlatList, StyleSheet,
   Alert, useColorScheme, Pressable,
 } from 'react-native';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import FontAwesome from '@expo/vector-icons/FontAwesome';
 import { Card, Badge, LoadingSpinner, EmptyState, Input } from '@/components/ui';
 import Colors from '@/constants/Colors';
 import { api } from '@/services/api';
 import { API_CONFIG } from '@/constants/Config';
-import { User } from '@/types';
 
 type RoleFilter = 'all' | 'reader' | 'librarian';
+
+interface UserItem {
+  id:          string;
+  name:        string;
+  email:       string;
+  role:        string;
+  department:  string;
+  rollNumber?: string;
+  isActive?:   boolean;
+}
 
 export default function AdminUsersScreen() {
   const scheme = useColorScheme() ?? 'light';
   const colors = Colors[scheme];
 
-  const [users,   setUsers]   = useState<User[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [search,  setSearch]  = useState('');
-  const [filter,  setFilter]  = useState<RoleFilter>('all');
-  const [acting,  setActing]  = useState<string | null>(null);
+  const [allUsers, setAllUsers] = useState<UserItem[]>([]);
+  const [loading,  setLoading]  = useState(true);
+  const [search,   setSearch]   = useState('');
+  const [filter,   setFilter]   = useState<RoleFilter>('all');
+  const [acting,   setActing]   = useState<string | null>(null);
 
-  useEffect(() => { loadUsers(); }, []);
+  // Backend থেকে একবারেই সব আনো
+  useEffect(() => {
+    loadUsers();
+  }, []);
 
   async function loadUsers() {
     setLoading(true);
     try {
-      const query = new URLSearchParams();
-      if (filter !== 'all') query.append('role', filter);
-      if (search.trim())    query.append('search', search.trim());
-
-      const data = await api.get<User[]>(
-        `${API_CONFIG.ENDPOINTS.ADMIN_USERS}?${query.toString()}`
+      const data = await api.get<UserItem[]>(
+        API_CONFIG.ENDPOINTS.ADMIN_USERS
       );
-      setUsers(data);
+      setAllUsers(data);
     } catch {
-      setUsers([]);
+      setAllUsers([]);
     } finally {
       setLoading(false);
     }
   }
 
-  async function handleToggle(user: User) {
-    const action = (user as any).isActive !== false ? 'deactivate' : 'activate';
+  // Frontend এ filter করো — backend filter inconsistent ছিল
+  const filtered = allUsers.filter(u => {
+    const matchRole =
+      filter === 'all' ||
+      (filter === 'reader'    && u.role === 'reader')    ||
+      (filter === 'librarian' && u.role === 'librarian');
+
+    const matchSearch =
+      !search.trim() ||
+      u.name.toLowerCase().includes(search.toLowerCase())  ||
+      u.email.toLowerCase().includes(search.toLowerCase());
+
+    return matchRole && matchSearch;
+  });
+
+  async function handleToggle(user: UserItem) {
+    const isActive = user.isActive !== false;
+    const action   = isActive ? 'Deactivate' : 'Activate';
 
     Alert.alert(
-      `${action.charAt(0).toUpperCase() + action.slice(1)} User`,
+      `${action} User`,
       `${action} "${user.name}"?`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
-          text: action.charAt(0).toUpperCase() + action.slice(1),
-          style: action === 'deactivate' ? 'destructive' : 'default',
+          text:  action,
+          style: isActive ? 'destructive' : 'default',
           onPress: async () => {
             setActing(user.id);
             try {
@@ -60,7 +84,14 @@ export default function AdminUsersScreen() {
                 API_CONFIG.ENDPOINTS.ADMIN_USER_TOGGLE(user.id),
                 {}
               );
-              await loadUsers();
+              // Local state update — API call না করে
+              setAllUsers(prev =>
+                prev.map(u =>
+                  u.id === user.id
+                    ? { ...u, isActive: !isActive }
+                    : u
+                )
+              );
             } catch {
               Alert.alert('Error', 'Action failed.');
             } finally {
@@ -72,22 +103,22 @@ export default function AdminUsersScreen() {
     );
   }
 
-  const FILTERS: { key: RoleFilter; label: string }[] = [
-    { key: 'all',       label: 'All'        },
-    { key: 'reader',    label: 'Students'   },
-    { key: 'librarian', label: 'Librarians' },
-  ];
-
-  function getRoleBadge(role: string) {
-    if (role === 'librarian') return 'info'    as const;
-    if (role === 'admin')     return 'error'   as const;
-    return 'default' as const;
+  function getRoleBadge(role: string): 'info' | 'error' | 'default' | 'warning' {
+    if (role === 'librarian') return 'info';
+    if (role === 'admin')     return 'error';
+    return 'default';
   }
+
+  const FILTERS: { key: RoleFilter; label: string; count: number }[] = [
+    { key: 'all',       label: 'All',        count: allUsers.length },
+    { key: 'reader',    label: 'Students',   count: allUsers.filter(u => u.role === 'reader').length },
+    { key: 'librarian', label: 'Librarians', count: allUsers.filter(u => u.role === 'librarian').length },
+  ];
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <FlatList
-        data={users}
+        data={filtered}
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.list}
         showsVerticalScrollIndicator={false}
@@ -95,12 +126,17 @@ export default function AdminUsersScreen() {
         refreshing={loading}
         ListHeaderComponent={
           <>
+            {/* Search */}
             <Input
               placeholder="Search by name or email..."
               value={search}
-              onChangeText={(t) => { setSearch(t); }}
+              onChangeText={setSearch}
               leftIcon={
-                <FontAwesome name="search" size={15} color={colors.textSecondary} />
+                <FontAwesome
+                  name="search"
+                  size={15}
+                  color={colors.textSecondary}
+                />
               }
             />
 
@@ -112,15 +148,44 @@ export default function AdminUsersScreen() {
                   style={[
                     styles.chip,
                     {
-                      backgroundColor: filter === f.key ? colors.primary : colors.surface,
-                      borderColor:     filter === f.key ? colors.primary : colors.border,
+                      backgroundColor:
+                        filter === f.key ? colors.primary : colors.surface,
+                      borderColor:
+                        filter === f.key ? colors.primary : colors.border,
                     },
                   ]}
-                  onPress={() => { setFilter(f.key); loadUsers(); }}
+                  onPress={() => setFilter(f.key)}
                 >
-                  <Text style={{ color: filter === f.key ? '#fff' : colors.textSecondary, fontWeight: '700', fontSize: 13 }}>
+                  <Text
+                    style={{
+                      color:      filter === f.key ? '#fff' : colors.textSecondary,
+                      fontWeight: '700',
+                      fontSize:   13,
+                    }}
+                  >
                     {f.label}
                   </Text>
+                  <View
+                    style={[
+                      styles.badge,
+                      {
+                        backgroundColor:
+                          filter === f.key
+                            ? 'rgba(255,255,255,0.3)'
+                            : colors.background,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={{
+                        color:      filter === f.key ? '#fff' : colors.textSecondary,
+                        fontSize:   10,
+                        fontWeight: '700',
+                      }}
+                    >
+                      {f.count}
+                    </Text>
+                  </View>
                 </Pressable>
               ))}
             </View>
@@ -129,15 +194,37 @@ export default function AdminUsersScreen() {
         ListEmptyComponent={
           loading
             ? <LoadingSpinner message="Loading users..." />
-            : <EmptyState icon="users" title="No users found" />
+            : (
+              <EmptyState
+                icon="users"
+                title="No users found"
+                message={
+                  search
+                    ? `No results for "${search}"`
+                    : `No ${filter === 'all' ? '' : filter + ' '}users yet`
+                }
+              />
+            )
         }
         renderItem={({ item }) => (
           <Card>
             <View style={styles.userRow}>
               {/* Avatar */}
-              <View style={[styles.avatar, { backgroundColor: colors.primary }]}>
+              <View
+                style={[
+                  styles.avatar,
+                  {
+                    backgroundColor:
+                      item.role === 'admin'
+                        ? colors.error
+                        : item.role === 'librarian'
+                        ? colors.secondary
+                        : colors.primary,
+                  },
+                ]}
+              >
                 <Text style={styles.avatarText}>
-                  {item.name?.charAt(0).toUpperCase()}
+                  {item.name?.charAt(0).toUpperCase() ?? '?'}
                 </Text>
               </View>
 
@@ -146,7 +233,10 @@ export default function AdminUsersScreen() {
                 <Text style={[styles.userName, { color: colors.text }]}>
                   {item.name}
                 </Text>
-                <Text style={[styles.userEmail, { color: colors.textSecondary }]}>
+                <Text
+                  style={[styles.userEmail, { color: colors.textSecondary }]}
+                  numberOfLines={1}
+                >
                   {item.email}
                 </Text>
                 <View style={styles.badgeRow}>
@@ -154,29 +244,41 @@ export default function AdminUsersScreen() {
                     label={item.role.toUpperCase()}
                     variant={getRoleBadge(item.role)}
                   />
-                  <Badge
-                    label={item.department}
-                    variant="default"
-                  />
-                  {item.rollNumber ? (
-                    <Badge label={`Roll: ${item.rollNumber}`} variant="default" />
+                  {item.department ? (
+                    <Badge label={item.department} variant="default" />
+                  ) : null}
+                  {item.role === 'reader' && item.rollNumber ? (
+                    <Badge
+                      label={`Roll: ${item.rollNumber}`}
+                      variant="default"
+                    />
                   ) : null}
                 </View>
               </View>
 
-              {/* Toggle button */}
+              {/* Active/Inactive toggle */}
               <Pressable
                 style={[
                   styles.toggleBtn,
-                  { borderColor: colors.border },
+                  {
+                    borderColor:     colors.border,
+                    backgroundColor:
+                      item.isActive === false
+                        ? colors.error + '18'
+                        : colors.surface,
+                  },
                 ]}
                 onPress={() => handleToggle(item)}
-                disabled={acting === item.id}
+                disabled={acting === item.id || item.role === 'admin'}
               >
                 <FontAwesome
-                  name={acting === item.id ? 'spinner' : 'power-off'}
+                  name="power-off"
                   size={16}
-                  color={colors.textSecondary}
+                  color={
+                    item.isActive === false
+                      ? colors.error
+                      : colors.textSecondary
+                  }
                 />
               </Pressable>
             </View>
@@ -189,14 +291,53 @@ export default function AdminUsersScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  list: { padding: 16, paddingBottom: 32 },
-  chipRow: { flexDirection: 'row', gap: 8, marginBottom: 14 },
-  chip: { paddingHorizontal: 16, paddingVertical: 8, borderRadius: 20, borderWidth: 1.5 },
-  userRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  avatar: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center' },
+  list:      { padding: 16, paddingBottom: 32 },
+  chipRow: {
+    flexDirection: 'row',
+    gap:           8,
+    marginBottom:  14,
+    flexWrap:      'wrap',
+  },
+  chip: {
+    flexDirection:     'row',
+    alignItems:        'center',
+    gap:               6,
+    paddingHorizontal: 14,
+    paddingVertical:    8,
+    borderRadius:      20,
+    borderWidth:       1.5,
+  },
+  badge: {
+    paddingHorizontal: 6,
+    paddingVertical:   2,
+    borderRadius:      10,
+    minWidth:          20,
+    alignItems:        'center',
+  },
+  userRow: {
+    flexDirection: 'row',
+    alignItems:    'center',
+    gap:           12,
+  },
+  avatar: {
+    width:          42,
+    height:         42,
+    borderRadius:   21,
+    alignItems:     'center',
+    justifyContent: 'center',
+    flexShrink:     0,
+  },
   avatarText: { color: '#fff', fontSize: 16, fontWeight: '800' },
-  userName:  { fontSize: 14, fontWeight: '700' },
-  userEmail: { fontSize: 12, marginTop: 2, marginBottom: 6 },
-  badgeRow:  { flexDirection: 'row', gap: 6, flexWrap: 'wrap' },
-  toggleBtn: { width: 36, height: 36, borderRadius: 10, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
+  userName:   { fontSize: 14, fontWeight: '700' },
+  userEmail:  { fontSize: 12, marginTop: 2, marginBottom: 6 },
+  badgeRow:   { flexDirection: 'row', gap: 6, flexWrap: 'wrap' },
+  toggleBtn: {
+    width:          36,
+    height:         36,
+    borderRadius:   10,
+    borderWidth:    1.5,
+    alignItems:     'center',
+    justifyContent: 'center',
+    flexShrink:     0,
+  },
 });

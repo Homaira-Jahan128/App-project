@@ -3,27 +3,36 @@ from .models        import Item, Library
 
 
 class LibrarySerializer(serializers.ModelSerializer):
-    """Library info — book detail এ দেখাবে"""
+    """Library info"""
 
     librarian_name = serializers.SerializerMethodField()
+    librarian_names = serializers.SerializerMethodField()
 
     class Meta:
         model  = Library
-        fields = ['id', 'name', 'department', 'location', 'type', 'librarian_name']
+        fields = [
+            'id', 'name', 'department', 'location',
+            'type', 'librarian_name', 'librarian_names',
+        ]
 
     def get_librarian_name(self, obj):
-        if obj.librarian:
-            return obj.librarian.name
-        return None
+        """Backward compat — প্রথম librarian এর নাম"""
+        first = obj.librarians.first()
+        return first.name if first else None
+
+    def get_librarian_names(self, obj):
+        """সব librarians এর নাম"""
+        return [u.name for u in obj.librarians.all()]
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
-        data['librarianName'] = data.pop('librarian_name')
+        data['librarianName']  = data.pop('librarian_name')
+        data['librarianNames'] = data.pop('librarian_names')
         return data
 
 
 class ItemSerializer(serializers.ModelSerializer):
-    """Single book/paper info"""
+    """Single book/paper"""
 
     library_name       = serializers.CharField(source='library.name',       read_only=True)
     library_id         = serializers.IntegerField(source='library.id',       read_only=True)
@@ -43,7 +52,6 @@ class ItemSerializer(serializers.ModelSerializer):
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
-        # camelCase convert
         data['totalCopies']       = data.pop('total_copies')
         data['availableCopies']   = data.pop('available_copies')
         data['libraryName']       = data.pop('library_name')
@@ -56,10 +64,7 @@ class ItemSerializer(serializers.ModelSerializer):
 
 
 class ItemWithLibrariesSerializer(serializers.ModelSerializer):
-    """
-    Same book কিন্তু different library তে আছে
-    এই serializer দিয়ে grouped result পাঠাবো
-    """
+    """Book with library info"""
 
     library = LibrarySerializer(read_only=True)
 
@@ -80,11 +85,6 @@ class ItemWithLibrariesSerializer(serializers.ModelSerializer):
 
 
 class CreateItemSerializer(serializers.ModelSerializer):
-    """নতুন book যোগ করার সময়"""
-
     class Meta:
         model  = Item
-        fields = [
-            'type', 'title', 'author', 'tag',
-            'description', 'shelf', 'total_copies', 'library',
-        ]
+        fields = ['type', 'title', 'author', 'tag', 'description', 'shelf', 'total_copies', 'library']
